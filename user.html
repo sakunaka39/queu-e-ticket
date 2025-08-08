@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>受付 - 発券</title>
+  <style>
+    body {
+      font-family: 'Helvetica Neue', sans-serif;
+      background: #f1f3f4;
+      padding: 2rem;
+      text-align: center;
+    }
+    h1 {
+      color: #202124;
+    }
+    input {
+      padding: 1rem;
+      font-size: 1.2rem;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      width: 80%;
+      max-width: 300px;
+    }
+    button {
+      padding: 1rem 2rem;
+      font-size: 1.2rem;
+      margin-top: 1rem;
+      border: none;
+      border-radius: 8px;
+      background-color: #1a73e8;
+      color: white;
+      cursor: pointer;
+    }
+    button:hover {
+      background-color: #1669c1;
+    }
+    .ticket {
+      margin-top: 2rem;
+      font-size: 2.5rem;
+      font-weight: bold;
+      color: #0b8043;
+    }
+  </style>
+</head>
+<body>
+  <h1>順番待ち受付</h1>
+  <p>お名前を入力して「発券」してください</p>
+  <input id="name" type="text" placeholder="例：山田"><br>
+  <button onclick="issueTicket()">発券する</button>
+
+  <div id="ticket" class="ticket"></div>
+
+  <script>
+    async function issueTicket() {
+      const name = document.getElementById('name').value;
+      if (!name) {
+        alert("名前を入力してください");
+        return;
+      }
+
+      // localStorageに保存されていたら再発行しない
+      const stored = localStorage.getItem("ticketNumber");
+      if (stored) {
+        document.getElementById('ticket').innerText = `あなたの番号は ${stored} 番です`;
+        return;
+      }
+
+      const scriptUrl = 'AppsScriptのURLを入力';
+
+      const res = await fetch(scriptUrl, {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+        contentType: 'application/json'
+      });
+      const data = await res.json();
+      localStorage.setItem("ticketNumber", data.number);
+      document.getElementById('ticket').innerText = `あなたの番号は ${data.number} 番です`;
+    }
+
+    // リロード対策（発券済み番号を表示）
+    const stored = localStorage.getItem("ticketNumber");
+    if (stored) {
+      document.getElementById('ticket').innerText = `あなたの番号は ${stored} 番です`;
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>呼び出し管理</title>
+  <style>
+    body {
+      font-family: 'Helvetica Neue', sans-serif;
+      background: #fff;
+      padding: 2rem;
+      text-align: center;
+      color: #202124;
+    }
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 1rem;
+    }
+    .number {
+      font-size: 3rem;
+      font-weight: bold;
+      color: #d93025;
+    }
+    .wait {
+      font-size: 1.5rem;
+      margin-bottom: 2rem;
+      color: #5f6368;
+    }
+    button {
+      padding: 1rem 2rem;
+      font-size: 1.2rem;
+      border: none;
+      border-radius: 8px;
+      background-color: #1a73e8;
+      color: white;
+      cursor: pointer;
+    }
+    button:hover {
+      background-color: #1669c1;
+    }
+    #qrcode {
+      margin-top: 2rem;
+    }
+  </style>
+</head>
+<body>
+  <h1>順番待ち受付</h1>
+  <div>現在の呼び出し番号：</div>
+  <div class="number" id="now">--</div>
+  <div class="wait">待ち人数：<span id="wait">--</span></div>
+  <button onclick="callNext()">次を呼び出す</button>
+
+  <h2>受付用QRコード</h2>
+  <canvas id="qrcode"></canvas>
+
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1/build/qrcode.min.js"></script>
+  <script>
+    const scriptUrl = 'AppsScriptのURLを入力';
+    const userPageUrl = 'ユーザーUIページ(user.html)のURLを入力';
+
+    async function updateStatus() {
+      const res = await fetch(scriptUrl);
+      const data = await res.json();
+      document.getElementById('now').innerText = data.now_serving;
+      document.getElementById('wait').innerText = data.waiting_count;
+    }
+
+    async function callNext() {
+      await fetch(scriptUrl + '?action=callNext');
+      updateStatus();
+    }
+
+    // 初期化
+    updateStatus();
+    setInterval(updateStatus, 3000); // 3秒おき更新
+    QRCode.toCanvas(document.getElementById('qrcode'), userPageUrl);
+  </script>
+</body>
+</html>
