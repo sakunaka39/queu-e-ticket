@@ -10,6 +10,7 @@
       background: #f1f3f4;
       padding: 2rem;
       text-align: center;
+      color: #202124;
     }
     h1 {
       color: #202124;
@@ -35,53 +36,218 @@
     button:hover {
       background-color: #1669c1;
     }
+    button:disabled {
+      background-color: #ccc;
+      cursor: not-allowed;
+    }
     .ticket {
-      margin-top: 2rem;
-      font-size: 2.5rem;
+      margin-top: 1rem;
+      font-size: 2rem;
       font-weight: bold;
       color: #0b8043;
+    }
+    .status-card {
+      margin: 1.5rem auto 0;
+      padding: 1.5rem;
+      background: #fff;
+      border-radius: 8px;
+      max-width: 400px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    .badge {
+      display: inline-block;
+      padding: 0.25rem 0.75rem;
+      font-size: 0.9rem;
+      font-weight: bold;
+      border-radius: 4px;
+      margin-bottom: 0.5rem;
+    }
+    .badge-new { background-color: #e6f4ea; color: #137333; }
+    .badge-stored { background-color: #e8f0fe; color: #1a73e8; }
+    .calling {
+      color: #d93025;
+      font-size: 1.5rem;
+      font-weight: bold;
+      margin-top: 1rem;
+    }
+    .info {
+      font-size: 1.1rem;
+      color: #5f6368;
+      margin-top: 0.5rem;
     }
   </style>
 </head>
 <body>
   <h1>順番待ち受付</h1>
-  <p>お名前を入力して「発券」してください</p>
-  <input id="name" type="text" placeholder="例：山田"><br>
-  <button onclick="issueTicket()">発券する</button>
 
-  <div id="ticket" class="ticket"></div>
+  <!-- 未受付：発券フォーム -->
+  <div id="form-section">
+    <p>お名前を入力して「発券」してください</p>
+    <input id="name" type="text" placeholder="例：山田"><br>
+    <button id="issue-btn" onclick="issueTicket()">発券する</button>
+  </div>
+
+  <!-- 受付済み：状態表示エリア -->
+  <div id="status-section" style="display: none;">
+    <div class="status-card">
+      <div id="status-badge" class="badge"></div>
+      <div id="ticket-number" class="ticket"></div>
+      <div id="calling-status" class="info"></div>
+      <div id="wait-info" class="info"></div>
+      <button id="reset-btn" onclick="resetTicket()" style="display: none; background-color: #5f6368; margin-top: 1.5rem;">完了して新しく発券する</button>
+    </div>
+  </div>
 
   <script>
+    const scriptUrl = 'AppsScriptのURLを入力';
+    let pollingTimer = null;
+
+    // 初期化処理
+    window.addEventListener('DOMContentLoaded', () => {
+      const stored = localStorage.getItem("ticketNumber");
+      if (stored) {
+        showStatusView(stored, false);
+      }
+    });
+
+    // 発券処理
     async function issueTicket() {
-      const name = document.getElementById('name').value;
+      const nameInput = document.getElementById('name');
+      const issueBtn = document.getElementById('issue-btn');
+      const name = nameInput.value.trim();
+
       if (!name) {
         alert("名前を入力してください");
         return;
       }
 
-      // localStorageに保存されていたら再発行しない
       const stored = localStorage.getItem("ticketNumber");
       if (stored) {
-        document.getElementById('ticket').innerText = `あなたの番号は ${stored} 番です`;
+        showStatusView(stored, false);
         return;
       }
 
-      const scriptUrl = 'AppsScriptのURLを入力';
+      issueBtn.disabled = true;
 
-      const res = await fetch(scriptUrl, {
-        method: 'POST',
-        body: JSON.stringify({ name }),
-        contentType: 'application/json'
-      });
-      const data = await res.json();
-      localStorage.setItem("ticketNumber", data.number);
-      document.getElementById('ticket').innerText = `あなたの番号は ${data.number} 番です`;
+      try {
+        // GASのCORSプリフライト回避のため text/plain で送信
+        const res = await fetch(scriptUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain' },
+          body: JSON.stringify({ name })
+        });
+
+        if (!res.ok) throw new Error('通信エラーが発生しました');
+
+        const data = await res.json();
+        if (!data || !data.number) throw new Error('発券データが不正です');
+
+        localStorage.setItem("ticketNumber", data.number);
+        nameInput.value = '';
+        showStatusView(data.number, true);
+
+      } catch (err) {
+        alert("発券に失敗しました: " + err.message);
+      } finally {
+        issueBtn.disabled = false;
+      }
     }
 
-    // リロード対策（発券済み番号を表示）
-    const stored = localStorage.getItem("ticketNumber");
-    if (stored) {
-      document.getElementById('ticket').innerText = `あなたの番号は ${stored} 番です`;
+    // 状態表示画面へ切り替え
+    function showStatusView(ticketNum, isNew) {
+      document.getElementById('form-section').style.display = 'none';
+      document.getElementById('status-section').style.display = 'block';
+
+      const badgeEl = document.getElementById('status-badge');
+      if (isNew) {
+        badgeEl.className = 'badge badge-new';
+        badgeEl.innerText = '発券が完了しました';
+      } else {
+        badgeEl.className = 'badge badge-stored';
+        badgeEl.innerText = '受付済みです';
+      }
+
+      document.getElementById('ticket-number').innerText = `あなたの番号：${ticketNum} 番`;
+
+      // 初回状態取得および 8 秒間隔のポーリング開始
+      checkStatus();
+      if (!pollingTimer) {
+        pollingTimer = setInterval(checkStatus, 8000);
+      }
+    }
+
+    // ポーリングによる呼び出し状態チェック
+    async function checkStatus() {
+      const stored = localStorage.getItem("ticketNumber");
+      if (!stored) {
+        stopPolling();
+        showFormView();
+        return;
+      }
+
+      const myNumber = parseInt(stored, 10);
+
+      try {
+        const res = await fetch(scriptUrl);
+        if (!res.ok) return;
+
+        const data = await res.json();
+        const nowServing = parseInt(data.now_serving, 10);
+
+        const callingStatusEl = document.getElementById('calling-status');
+        const waitInfoEl = document.getElementById('wait-info');
+        const resetBtn = document.getElementById('reset-btn');
+
+        if (isNaN(nowServing)) return;
+
+        if (myNumber === nowServing) {
+          // 呼び出し中
+          callingStatusEl.className = 'calling';
+          callingStatusEl.innerText = '【お呼び出し中】窓口へお越しください';
+          waitInfoEl.innerText = `現在の呼び出し番号: ${nowServing} 番`;
+          resetBtn.style.display = 'inline-block';
+        } else if (myNumber < nowServing) {
+          // 通過済み：ストレージ消去してフォーム画面へ復帰
+          stopPolling();
+          localStorage.removeItem("ticketNumber");
+          alert("ご案内が完了しました。初期画面に戻ります。");
+          showFormView();
+        } else {
+          // 待ち状態
+          callingStatusEl.className = 'info';
+          callingStatusEl.innerText = `現在の呼び出し番号: ${nowServing > 0 ? nowServing + ' 番' : '--'}`;
+          const waitCount = myNumber - nowServing;
+          waitInfoEl.innerText = `あなたの順番まで あと ${waitCount} 人`;
+          resetBtn.style.display = 'none';
+        }
+      } catch (err) {
+        console.error("状態更新エラー:", err);
+      }
+    }
+
+    // 手動リセット処理
+    function resetTicket() {
+      stopPolling();
+      localStorage.removeItem("ticketNumber");
+      showFormView();
+    }
+
+    // ポーリング停止
+    function stopPolling() {
+      if (pollingTimer) {
+        clearInterval(pollingTimer);
+        pollingTimer = null;
+      }
+    }
+
+    // 発券フォーム画面へ復帰
+    function showFormView() {
+      document.getElementById('form-section').style.display = 'block';
+      document.getElementById('status-section').style.display = 'none';
+      document.getElementById('ticket-number').innerText = '';
+      document.getElementById('calling-status').innerText = '';
+      document.getElementById('wait-info').innerText = '';
+      document.getElementById('reset-btn').style.display = 'none';
     }
   </script>
 </body>
